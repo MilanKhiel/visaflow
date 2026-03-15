@@ -1,0 +1,99 @@
+# Mini Payment Risk Engine
+
+Production-style backend project that processes payment attempts asynchronously and computes fraud risk.
+
+## Architecture
+
+`Client -> FastAPI API -> Redis Queue -> Worker -> PostgreSQL`
+
+- API accepts payment attempts and stores them with status `queued`.
+- API pushes payment IDs into a Redis list queue (`RPUSH`).
+- Worker consumes IDs with `BLPOP`, evaluates fraud risk, and updates final status.
+- PostgreSQL is the source of truth for payment state.
+
+## Project Structure
+
+```text
+visaflow/
+  app/
+    api/
+      main.py
+      schemas.py
+    shared/
+      config.py
+      db.py
+      payments.py
+      queue.py
+    worker/
+      main.py
+      risk_engine.py
+  db/
+    init.sql
+  tests/
+    test_api.py
+    test_risk_engine.py
+  Dockerfile.api
+  Dockerfile.worker
+  docker-compose.yml
+  requirements.txt
+  README.md
+```
+
+## Run Locally
+
+```bash
+docker compose up --build
+```
+
+API is available at `http://localhost:8000`.
+
+## Example cURL Commands
+
+Health check:
+
+```bash
+curl http://localhost:8000/healthz
+```
+
+Create payment:
+
+```bash
+curl -X POST http://localhost:8000/payments \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": "1500.00",
+    "currency": "USD",
+    "card_country": "US",
+    "ip_country": "GB",
+    "card_bin": "777123",
+    "merchant_id": "merchant-abc"
+  }'
+```
+
+Get payment status:
+
+```bash
+curl http://localhost:8000/payments/<payment_id>
+```
+
+## Fraud Rules
+
+- `+35` points if `amount >= 1000`
+- `+30` points if `card_country != ip_country`
+- `+45` points if `card_bin` starts with `777`
+
+Decision:
+
+- `score < 40` -> `approved`
+- `40 <= score < 70` -> `review`
+- `score >= 70` -> `rejected`
+
+Worker sets status flow: `queued -> processing -> approved/review/rejected`.
+
+## Tests
+
+Run tests locally (with Python dependencies installed):
+
+```bash
+pytest -q
+```
